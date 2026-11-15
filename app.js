@@ -257,21 +257,39 @@
     "Спасибо что играете!",
     "надеюсь кто то сделает ролик про мою игру",
     "эту игру я делал каждый день по вечерам!",
-    "дискорд разработчика - xxcharra"
+    "дискорд разработчика - xxcharra",
+    "не закрывай игру пока не раскроешь её потенциал",
+    "Телеграм канал автора: @xchara_news",
+    "Ждём ролик от н-тайма по разбору моей игры?",
+    "я люблю оставлять пасхалки",
+    "в коде игры есть секреты которые рассказывают о сюжете",
+    "042"
   ];
-  var phraseTimer = null, phraseIdx = 0;
+  var phraseTimer = null, phraseQueue = [];
+
+  // перемешиваем (Фишер–Йетс): порядок случайный, без повторов до конца круга
+  function shufflePhrases(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function nextPhrase() {
+    if (!phraseQueue.length) phraseQueue = shufflePhrases(PHRASES.slice());
+    return phraseQueue.pop();
+  }
 
   function startPhrases() {
-    phraseIdx = Math.floor(Math.random() * PHRASES.length);
     var el = $("#ldPhrase");
-    el.textContent = PHRASES[phraseIdx];
+    el.textContent = nextPhrase();
     el.style.opacity = "1";
     if (phraseTimer) clearInterval(phraseTimer);
     phraseTimer = setInterval(function () {
-      phraseIdx = (phraseIdx + 1) % PHRASES.length;
       el.style.opacity = "0";                 // плавная смена
       setTimeout(function () {
-        el.textContent = PHRASES[phraseIdx];
+        el.textContent = nextPhrase();
         el.style.opacity = "1";
       }, 220);
     }, 3200);
