@@ -18,8 +18,43 @@
   var meta = document.querySelector('meta[property="og:title"]');
   if (meta) meta.setAttribute("content", GAME.title);
 
-  /* ---------- 2. Карточки «О игре» ---------- */
-  var icons = ["✦", "★", "◆", "✧", "◈"];
+  /* ---------- 2. Версия сборки: один запрос на всю страницу ----------
+     Из version.json берём версию (для кэша частей) и дату обновления. */
+  var ver = "";
+  var verPromise = fetch("version.json", { cache: "no-cache" })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (v) {
+      if (!v) return null;
+      if (v.version) {
+        ver = String(v.version);
+        GAME.version = v.version;
+        $$("[data-version]").forEach(function (e) { e.textContent = v.version; });
+      }
+      if (v.updated) {
+        var months = ["января", "февраля", "марта", "апреля", "мая", "июня",
+                      "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+        var d = new Date(v.updated);
+        var when = isNaN(d.getTime())
+          ? String(v.updated)
+          : d.getDate() + " " + months[d.getMonth()] + " " + d.getFullYear();
+        var el = $("[data-updated]");
+        if (el) {
+          el.textContent = "Игра обновлена: " + when + (v.version ? " · версия " + v.version : "");
+          el.hidden = false;
+        }
+      }
+      return v;
+    })
+    .catch(function () { return null; });
+
+  // Один и тот же URL при одной версии — браузер и CDN отдают из кэша.
+  function withVer(url) {
+    if (!ver) return url;
+    return url + (url.indexOf("?") < 0 ? "?" : "&") + "v=" + encodeURIComponent(ver);
+  }
+
+  /* ---------- 3. Карточки «О игре» ---------- */
+  var icons = ["🎄", "🎁", "❄️", "🔔", "⭐"];
   var wrap = $("[data-features]");
   GAME.features.forEach(function (f, i) {
     var el = document.createElement("div");
@@ -32,7 +67,7 @@
     wrap.appendChild(el);
   });
 
-  /* ---------- 3. Скриншоты ---------- */
+  /* ---------- 4. Скриншоты ---------- */
   var swrap = $("[data-shots]");
   GAME.shots.forEach(function (src, i) {
     var fig = document.createElement("figure");
@@ -41,44 +76,60 @@
       '<div class="ph">Скриншот ' + (i + 1) + '<br><small>' + src + '</small></div>';
     var img = new Image();
     img.alt = GAME.title + " — скриншот " + (i + 1);
-    img.onload = function () { fig.appendChild(img); };
+    img.loading = "lazy";            // не грузим все скриншоты сразу
+    img.decoding = "async";
+    if ("fetchPriority" in img) img.fetchPriority = "low";
+    img.onload = function () {
+      var ph = fig.querySelector(".ph");
+      if (ph) ph.remove();           // убираем подпись, чтобы не висела поверх
+      fig.appendChild(img);
+    };
     img.src = src;
     swrap.appendChild(fig);
   });
 
-  /* ---------- 4. Где лежит сборка: динамический поиск частей ----------
+  /* ---------- 5. Где лежит сборка: динамический поиск частей ----------
      Игра лежит на сайте кусками: game.part1.html, game.part2.html, …
-     Сайт сам перебирает номера, пока куски не кончатся. Поэтому обновление
-     с панели разработчика может быть любым по размеру — просто залей новый
-     набор кусков, и всё соберётся заново. */
-  var available = null; // null = не проверяли
-  var mode = null;      // 'parts' = собирать из частей, 'file' = один файл
-  var partList = null;   // найденные куски
+     Ищем пачками по 8 параллельно — это в разы быстрее, чем по одному. */
+  var available = null;   // null = не проверяли
+  var mode = null;        // 'parts' = собирать из частей, 'file' = один файл
+  var partsPromise = null;
 
   function probe(url) {
-    return fetch(url, { method: "HEAD" })
+    return fetch(withVer(url), { method: "HEAD" })
       .then(function (r) { return r.ok; })
       .catch(function () { return null; }); // null = нет сети или file://
   }
 
-  function discoverParts() {
-    if (partList !== null) return Promise.resolve(partList);
-    var found = [], n = 1, MAX = 80;
-    function next() {
-      if (n > MAX) { partList = found; return Promise.resolve(found); }
-      var name = "game.part" + n + ".html";
-      return probe(name).then(function (ok) {
-        if (ok === true) { found.push(name); n++; return next(); }
-        if (ok === null) {
-          // нечем проверять (file://) — берём список из настроек
-          partList = (GAME.parts && GAME.parts.length) ? GAME.parts.slice() : [];
-          return partList;
+  function findParts() {
+    var found = [], MAX = 80, BATCH = 8;
+
+    function batch(start) {
+      var names = [];
+      for (var i = 0; i < BATCH && start + i <= MAX; i++) {
+        names.push("game.part" + (start + i) + ".html");
+      }
+      return Promise.all(names.map(probe)).then(function (res) {
+        for (var k = 0; k < res.length; k++) {
+          if (res[k] === true) { found.push(names[k]); continue; }
+          if (res[k] === null) {
+            // нечем проверять (file://) — берём список из настроек
+            return (GAME.parts && GAME.parts.length) ? GAME.parts.slice() : [];
+          }
+          return found; // 404 — конец списка
         }
-        partList = found; // 404 — конец списка
-        return found;
+        return batch(start + BATCH);
       });
     }
-    return next();
+    return batch(1);
+  }
+
+  function discoverParts() {
+    if (partsPromise) return partsPromise;
+    partsPromise = verPromise
+      .then(findParts)
+      .then(function (list) { return list || []; });
+    return partsPromise;
   }
 
   function checkBuild() {
@@ -97,30 +148,79 @@
     });
   }
 
+  /* ---------- 6. Фоновый прогрев частей ----------
+     Пока посетитель читает страницу, куски тихо скачиваются в кэш браузера.
+     При нажатии «Играть» они уже лежат в памяти — загрузка заметно быстрее. */
+  var pre = { buf: {}, active: false, started: false };
+
+  function canPrewarm() {
+    if (window.location.protocol === "file:") return false;
+    if (navigator.onLine === false) return false;
+    var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (c && (c.saveData || c.effectiveType === "slow-2g" || c.effectiveType === "2g")) return false;
+    if (navigator.deviceMemory && navigator.deviceMemory < 4) return false;
+    return true;
+  }
+
+  function releasePreload() {
+    pre.active = false;
+    pre.buf = {};
+  }
+
+  function prewarmParts() {
+    if (pre.started || !canPrewarm()) return;
+    pre.started = true;
+    discoverParts().then(function (list) {
+      if (!list || !list.length) return;
+      pre.active = true;
+      var i = 0;
+      function lane() {
+        if (!pre.active || i >= list.length) return;
+        var name = list[i++];
+        fetch(withVer(name))
+          .then(function (r) { return r.ok ? r.arrayBuffer() : null; })
+          .then(function (ab) { if (ab && pre.active) pre.buf[name] = ab; })
+          .catch(function () {})
+          .then(lane);
+      }
+      lane(); lane(); lane(); // три «полосы» параллельно
+    });
+  }
+
+  function schedulePrewarm() {
+    if ("requestIdleCallback" in window) {
+      requestIdleCallback(prewarmParts, { timeout: 4000 });
+    } else {
+      setTimeout(prewarmParts, 1500);
+    }
+  }
+
+  if (document.readyState === "complete") schedulePrewarm();
+  else window.addEventListener("load", schedulePrewarm);
+
   // Собираем части обратно в один файл и отдаём его как blob-адрес.
   // onProgress(percent, doneParts, totalParts) — проценты по ходу загрузки.
   function assemble(onProgress) {
     return discoverParts().then(function (list) {
       if (!list || !list.length) return null;
       var n = list.length;
-      var sizes = [], read = [], done = [];
-      for (var i = 0; i < n; i++) { sizes.push(0); read.push(0); done.push(false); }
-      var finished = 0, lastPct = 0, ratio = 0; // ratio = исходный размер / размер на сервере (gzip)
+      var sizes = [], exact = [], read = [], done = [];
+      for (var i = 0; i < n; i++) { sizes.push(0); exact.push(0); read.push(0); done.push(false); }
+      var finished = 0, lastPct = 0, ratio = 0; // ratio = распакованный / сжатый размер
 
       function report() {
         if (!onProgress) return;
         var known = 0, knownSum = 0;
         for (var i = 0; i < n; i++) if (sizes[i]) { known++; knownSum += sizes[i]; }
-        var equal = !known;                 // нет Content-Length — считаем части поровну
         var avg = known ? knownSum / known : 0;
-        var k = ratio || 1.25;              // пока не узнали точный коэффициент — оценка
+        var k = ratio || 3;                 // типичное сжатие HTML
         var expect = 0, sum = 0;
         for (var i = 0; i < n; i++) {
-          var exp = equal ? 1 : (sizes[i] ? sizes[i] * k : avg * k);
+          var exp = exact[i] ? exact[i] : (sizes[i] ? sizes[i] * k : avg * k);
           expect += exp;
           sum += done[i] ? exp : Math.min(read[i], exp);
         }
-        var pct = expect > 0 ? Math.round((sum / expect) * 100) : 0;
+        var pct = expect > 0 ? Math.round((sum / expect) * 100) : Math.round((finished / n) * 100);
         if (pct > 99 && finished < n) pct = 99;   // 100% только когда всё готово
         if (pct < lastPct) pct = lastPct;          // проценты не уходят назад
         lastPct = pct;
@@ -128,13 +228,25 @@
       }
 
       function loadOne(idx) {
-        return fetch(list[idx], { cache: "no-cache" }).then(function (r) {
+        var name = list[idx];
+        var cached = pre.buf[name];
+        if (cached) {                              // уже скачано прогревом
+          exact[idx] = cached.byteLength;
+          read[idx] = cached.byteLength;
+          done[idx] = true;
+          finished++;
+          report();
+          return Promise.resolve(cached);
+        }
+        return fetch(withVer(name)).then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status + " — " + name);
           var cl = Number(r.headers.get("content-length") || 0);
           if (cl) sizes[idx] = cl;
 
           function finish(len) {
             read[idx] = len;
-            if (sizes[idx] && !ratio) ratio = len / sizes[idx]; // уточняем коэффициент
+            exact[idx] = len;
+            if (cl && !ratio) ratio = len / cl;    // уточняем коэффициент
             done[idx] = true;
             finished++;
             report();
@@ -171,6 +283,7 @@
       for (var j = 0; j < n; j++) jobs.push(loadOne(j));
       report();
       return Promise.all(jobs).then(function (bufs) {
+        releasePreload();                          // освобождаем память
         if (onProgress) onProgress(100, n, n);
         return URL.createObjectURL(new Blob(bufs, { type: "text/html;charset=utf-8" }));
       });
@@ -246,24 +359,39 @@
     });
   });
 
-  /* ---------- 5. Окно игры ---------- */
+  /* ---------- 7. Окно игры ---------- */
   var player  = $("#player"),
       frame   = $("#frame"),
       loader  = $("#loader"),
       errorBox= $("#errorBox");
 
   /* --- фразы разработчика поверх загрузчика --- */
+  // w — вес фразы: 1 — обычный шанс, 0.2 — в 5 раз реже.
   var PHRASES = [
-    "Спасибо что играете!",
-    "надеюсь кто то сделает ролик про мою игру",
-    "эту игру я делал каждый день по вечерам!",
-    "дискорд разработчика - xxcharra",
-    "не закрывай игру пока не раскроешь её потенциал",
-    "Телеграм канал автора: @xchara_news",
-    "Ждём ролик от н-тайма по разбору моей игры?",
-    "я люблю оставлять пасхалки",
-    "в коде игры есть секреты которые рассказывают о сюжете",
-    "042"
+    { t: "Спасибо что играете!", w: 1 },
+    { t: "надеюсь кто то сделает ролик про мою игру", w: 1 },
+    { t: "эту игру я делал каждый день по вечерам!", w: 1 },
+    { t: "дискорд разработчика - xxcharra", w: 1 },
+    { t: "не закрывай игру пока не раскроешь её потенциал", w: 1 },
+    { t: "Телеграм канал автора: @xchara_news", w: 1 },
+    { t: "Ждём ролик от н-тайма по разбору моей игры?", w: 1 },
+    { t: "я люблю оставлять пасхалки", w: 1 },
+    { t: "в коде игры есть секреты которые рассказывают о сюжете", w: 1 },
+    { t: "042", w: 1 },
+    { t: "А я точно не делаю что то глупое?", w: 1 },
+    { t: "Я не умею рисовать", w: 1 },
+    { t: "Смысл игры не в комании подростков", w: 1 },
+    { t: "Проходя мимо леса, кажется что я вспоминаю какую то забытую истори", w: 0.2 },
+    { t: "Я стану популярным?", w: 1 },
+    { t: "Почему я должен подстраиваться под общество если я хочу делать то что я хочу? с такой мыслю это игра появилась", w: 1 },
+    { t: "Верьте в себя", w: 1 },
+    { t: "Я люблю тоби фокса", w: 1 },
+    { t: "Я люблю хорроры", w: 1 },
+    { t: "Что по теориям?", w: 1 },
+    { t: "Иногда мне лень делать игру", w: 1 },
+    { t: "Это еще не финал!", w: 1 },
+    { t: "Люблю крабовые чипсы", w: 1 },
+    { t: "А", w: 1 }
   ];
   var phraseTimer = null, phraseQueue = [];
 
@@ -276,8 +404,20 @@
     return a;
   }
 
+  // Вес превращаем в количество «билетов» в мешке: обычная фраза — 10,
+  // редкая (w = 0.2) — 2. После перемешивания получается случайный порядок,
+  // а шанс редкой фразы ровно в 5 раз ниже, чем у обычной.
+  function buildPhrasePool() {
+    var pool = [];
+    for (var i = 0; i < PHRASES.length; i++) {
+      var copies = Math.max(1, Math.round(PHRASES[i].w * 10));
+      for (var k = 0; k < copies; k++) pool.push(PHRASES[i].t);
+    }
+    return pool;
+  }
+
   function nextPhrase() {
-    if (!phraseQueue.length) phraseQueue = shufflePhrases(PHRASES.slice());
+    if (!phraseQueue.length) phraseQueue = shufflePhrases(buildPhrasePool());
     return phraseQueue.pop();
   }
 
@@ -307,12 +447,22 @@
     if (s && sub) s.textContent = sub;
   }
 
+  // Собранную игру держим в памяти: повторное открытие — мгновенное.
+  var builtUrl = null;
+
   function openPlayer() {
     player.hidden = false;
     document.body.style.overflow = "hidden";
     loader.hidden = false;
     errorBox.hidden = true;
     startPhrases();
+
+    if (builtUrl) {
+      setProgress(100, "Запуск игры…");
+      frame.src = builtUrl;
+      return;
+    }
+
     setProgress(0, "Загрузка игры…");
 
     checkBuild().then(function (ok) {
@@ -329,7 +479,9 @@
             ? "Загружено частей: " + doneParts + " из " + totalParts
             : "Загрузка игры…");
         }).then(function (url) {
-          gameUrl = url;
+          if (!url) throw new Error("части не найдены");
+          if (builtUrl) URL.revokeObjectURL(builtUrl);
+          builtUrl = url;
           setProgress(100, "Запуск игры…");
           frame.src = url;
         }).catch(function () {
@@ -344,19 +496,22 @@
     });
   }
 
-  var gameUrl = null;
-
   function closePlayer() {
     player.hidden = true;
     frame.src = "about:blank";   // останавливаем звук игры
     stopPhrases();
-    if (gameUrl) { URL.revokeObjectURL(gameUrl); gameUrl = null; }
     document.body.style.overflow = "";
+    // builtUrl не отзываем — следующее открытие будет мгновенным
   }
 
   frame.addEventListener("load", function () { loader.hidden = true; stopPhrases(); });
   $("#closeBtn").addEventListener("click", closePlayer);
-  $("#retryBtn").addEventListener("click", function () { available = null; openPlayer(); });
+  $("#retryBtn").addEventListener("click", function () {
+    available = null;
+    partsPromise = null;
+    if (builtUrl) { URL.revokeObjectURL(builtUrl); builtUrl = null; }
+    openPlayer();
+  });
 
   $("#fsBtn").addEventListener("click", function () {
     var stage = $(".stage");
@@ -375,31 +530,8 @@
     b.addEventListener("click", openPlayer);
   });
 
-  /* ---------- 6. Ссылки в подвале ---------- */
+  /* ---------- 8. Ссылки в подвале ---------- */
   var itch = $("[data-itch]"), gh = $("[data-github]");
   if (GAME.itch)  { itch.href = GAME.itch;  itch.hidden = false; }
   if (GAME.github){ gh.href  = GAME.github; gh.hidden  = false; }
-
-  /* ---------- 7. Дата обновления игры (кладёт панель разработчика) ---------- */
-  fetch("version.json?t=" + Date.now(), { cache: "no-store" })
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (v) {
-      if (!v || !v.updated) return;
-      var months = ["января", "февраля", "марта", "апреля", "мая", "июня",
-                    "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-      var d = new Date(v.updated);
-      var when = isNaN(d.getTime())
-        ? String(v.updated)
-        : d.getDate() + " " + months[d.getMonth()] + " " + d.getFullYear();
-      if (v.version) {
-        GAME.version = v.version;
-        $$("[data-version]").forEach(function (e) { e.textContent = v.version; });
-      }
-      var el = $("[data-updated]");
-      if (el) {
-        el.textContent = "Игра обновлена: " + when + (v.version ? " · версия " + v.version : "");
-        el.hidden = false;
-      }
-    })
-    .catch(function () { /* version.json ещё нет — просто молчим */ });
 })();

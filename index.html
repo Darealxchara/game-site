@@ -8,10 +8,14 @@
 <meta property="og:title" content="Новелла (перед Новым годом)">
 <meta property="og:description" content="Визуальная новелла от xchara — играй бесплатно в браузере, без установки.">
 <meta property="og:type" content="website">
+<meta name="theme-color" content="#05130f">
 <link rel="stylesheet" href="style.css">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 </head>
 <body>
+
+<!-- Снег: три слоя, падают с разной скоростью -->
+<div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
 
 <!-- ===== НАСТРОЙКИ ИГРЫ =====
      Здесь правите название, описание и ссылки. Ничего больше менять не нужно. -->
@@ -51,6 +55,7 @@ const GAME = {
     <a href="#shots">Скриншоты</a>
     <a href="#download">Скачать</a>
   </nav>
+  <button class="btn btn-sm btn-ghost" data-chat>💬 Связь</button>
   <button class="btn btn-sm" data-play>Играть</button>
 </header>
 
@@ -59,11 +64,11 @@ const GAME = {
   <section class="hero">
     <div class="glow"></div>
     <div class="hero-inner">
-      <span class="pill">Версия <b data-version>1.0</b> · игра в браузере</span>
+      <span class="pill">🎄 Версия <b data-version>1.0</b> · новогодний релиз</span>
       <h1 data-title>Название игры</h1>
       <p class="tagline" data-tagline>Короткий слоган, который заставит нажать «Играть»</p>
 
-      <div class="demo-note">Это демо версия, полная выйдет <b>30 декабря</b></div>
+      <div class="demo-note">🎁 Это демо версия, полная выйдет <b>30 декабря</b></div>
 
       <div class="cta">
         <button class="btn btn-lg btn-primary" data-play>
@@ -72,6 +77,9 @@ const GAME = {
         <a class="btn btn-lg btn-ghost" data-download href="#download">
           ⬇ Скачать файл
         </a>
+        <button class="btn btn-lg btn-ghost" data-chat>
+          💬 Связь с разработчиком
+        </button>
       </div>
 
       <p class="hint" data-buildhint>
@@ -130,7 +138,7 @@ const GAME = {
   <div class="stage">
     <iframe id="frame" allow="fullscreen; gamepad; autoplay" title="Игра"></iframe>
     <div class="loader" id="loader">
-      <div class="ld-phrase" id="ldPhrase">Спасибо что играете!</div>
+      <div class="ld-phrase" id="ldPhrase" aria-live="polite">Спасибо что играете!</div>
       <div class="ld-pct" id="ldPct">0%</div>
       <div class="ld-bar"><span id="ldFill"></span></div>
       <div class="ld-sub" id="ldSub">Загрузка игры…</div>
@@ -145,7 +153,78 @@ const GAME = {
   </div>
 </div>
 
+<!-- ===== ЧАТ С РАЗРАБОТЧИКОМ ===== -->
+<div class="chat-modal" id="chatModal" hidden>
+  <div class="chat-box">
+    <div class="chat-head">
+      <b>💬 Связь с разработчиком</b>
+      <span class="chat-status" id="chatStatus">…</span>
+      <button class="chat-x" id="chatHide" title="Закрыть">✕</button>
+    </div>
+    <div class="chat-body" id="chatBody"></div>
+    <div class="chat-note" id="chatNote" hidden>Разработчик закрыл чат — но можешь написать снова, он увидит.</div>
+    <div class="chat-row">
+      <input id="chatText" placeholder="Напиши сообщение…" maxlength="600">
+      <button class="btn btn-sm" id="chatSend">➤</button>
+    </div>
+  </div>
+</div>
+
 <script src="stats.js"></script>
+<script src="chat.js"></script>
 <script src="app.js"></script>
+<script>
+/* ===== окно чата ===== */
+(function () {
+  var modal = document.getElementById("chatModal");
+  var body = document.getElementById("chatBody");
+  var note = document.getElementById("chatNote");
+  var inp = document.getElementById("chatText");
+  var st = document.getElementById("chatStatus");
+  var started = false;
+
+  function paint(list) {
+    body.innerHTML = "";
+    list.forEach(function (m) {
+      var d = document.createElement("div");
+      d.className = "cm " + (m.from === "m" ? "me" : "dev");
+      d.textContent = m.text;
+      body.appendChild(d);
+    });
+    body.scrollTop = body.scrollHeight;
+  }
+
+  function start() {
+    if (started || !window.SITE_CHAT) return;
+    started = true;
+    SITE_CHAT.init({
+      onMsg: paint,
+      onClosed: function (c) { note.hidden = !c; },
+      onStatus: function (s) {
+        st.textContent = s === "online" ? "онлайн" : s === "connecting" ? "подключение…" : "нет связи";
+        st.className = "chat-status " + s;
+      }
+    });
+  }
+
+  function open() {
+    modal.hidden = false;
+    start();
+    inp.focus();
+  }
+  function close() { modal.hidden = true; }
+
+  document.querySelectorAll("[data-chat]").forEach(function (b) { b.addEventListener("click", open); });
+  document.getElementById("chatHide").addEventListener("click", close);
+  modal.addEventListener("click", function (e) { if (e.target === modal) close(); });
+
+  function send() {
+    if (!window.SITE_CHAT) return;
+    if (SITE_CHAT.send(inp.value)) { inp.value = ""; note.hidden = true; inp.focus(); }
+  }
+  document.getElementById("chatSend").addEventListener("click", send);
+  inp.addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
+})();
+</script>
 </body>
 </html>
