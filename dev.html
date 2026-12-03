@@ -186,6 +186,7 @@ input[type=file]::file-selector-button{
 .own input:checked+span{color:#9be8c0}
 </style>
 <script src="stats.js"></script>
+<script src="chat.js"></script>
 </head>
 <body>
 
@@ -300,6 +301,48 @@ input[type=file]::file-selector-button{
 <style>
 .cursor{animation:blink 1.05s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
+
+/* ===== чаты ===== */
+.badge{background:var(--red);color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;margin-left:8px}
+.chatdev-wrap{display:grid;grid-template-columns:240px 1fr;gap:14px}
+.chatdev-list{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto}
+.chatdev-item{
+  display:flex;flex-direction:column;gap:2px;text-align:left;width:100%;
+  background:#020b06;border:1px solid var(--line);border-radius:12px;
+  padding:9px 12px;color:var(--txt);cursor:pointer;font-family:inherit;
+}
+.chatdev-item:hover{border-color:var(--muted)}
+.chatdev-item.on{border-color:var(--acc)}
+.chatdev-item.closed{opacity:.5}
+.chatdev-item .u{font-size:12px;color:var(--muted)}
+.chatdev-item .p{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chatdev-item .t{font-size:11px;color:var(--muted)}
+.chatdev-empty{color:var(--muted);text-align:center;padding:34px 10px}
+.chatdev-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.chatdev-head b{font-size:14px;color:var(--muted);user-select:all}
+.chatdev-msgs{
+  display:flex;flex-direction:column;gap:7px;max-height:280px;overflow-y:auto;
+  background:#020b06;border:1px solid var(--line);border-radius:12px;padding:10px;
+}
+.chatdev-msgs .cm{max-width:82%;padding:8px 12px;border-radius:12px;font-size:14px;line-height:1.4;white-space:pre-wrap;word-break:break-word}
+.chatdev-msgs .cm.who{align-self:flex-end;background:#052b1a;border:1px solid var(--line2);color:var(--txt)}
+.chatdev-msgs .cm.me{align-self:flex-start;background:var(--acc);color:#02240f;font-weight:600}
+.chatdev-row{display:flex;gap:8px;margin-top:8px}
+.chatdev-row input{
+  flex:1;background:#020b06;border:1px solid var(--line);border-radius:10px;
+  padding:9px 12px;color:var(--txt);outline:none;font-family:inherit;font-size:14px;
+}
+.chatdev-row input:focus{border-color:var(--acc)}
+.chatdev-ctx{
+  position:fixed;z-index:99;min-width:170px;
+  background:#052b1a;border:1px solid var(--line2);border-radius:10px;overflow:hidden;
+}
+.chatdev-ctx button{
+  display:block;width:100%;background:none;border:none;color:var(--red);
+  padding:10px 16px;font-size:13.5px;cursor:pointer;text-align:left;font-family:inherit;
+}
+.chatdev-ctx button:hover{background:#0a3a23}
+@media (max-width:760px){.chatdev-wrap{grid-template-columns:1fr}}
 </style>
 
 <!-- ===== ЭКРАН ПАРОЛЯ ===== -->
@@ -323,6 +366,7 @@ input[type=file]::file-selector-button{
 
   <div class="topline">
     <div class="brand"><span class="dot"></span> Панель разработчика</div>
+    <button class="btn btn-sm" id="chatsBtn">💬 Заявки на общение<span class="badge" id="chatsBadge" hidden>0</span></button>
     <a class="out" href="index.html">← На сайт</a>
   </div>
 
@@ -347,6 +391,29 @@ input[type=file]::file-selector-button{
         Не считать мой браузер посетителем
       </label>
     </div>
+  </div>
+
+  <!-- чаты с посетителями -->
+  <div class="sec-title"><span class="ico">💬</span> Заявки на общение</div>
+  <div class="card" id="chatCard" hidden>
+    <div class="chatdev-wrap">
+      <div class="chatdev-list" id="chatList"></div>
+      <div class="chatdev-side">
+        <div class="chatdev-empty" id="chatEmpty">никого тут нету</div>
+        <div class="chatdev-thread" id="chatThread" hidden>
+          <div class="chatdev-head">
+            <b id="threadUid"></b>
+            <button class="btn btn-sm btn-ghost" id="threadClose">Закрыть чат</button>
+          </div>
+          <div class="chatdev-msgs" id="threadMsgs"></div>
+          <div class="chatdev-row">
+            <input id="threadText" placeholder="Ответ…" maxlength="600">
+            <button class="btn btn-sm" id="threadSend">➤</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="hint">ПКМ по человеку в списке → «Закрыть чат». Посетитель увидит, что чат закрыт, но сможет написать снова.</p>
   </div>
 
   <!-- обновление игры -->
@@ -374,9 +441,14 @@ input[type=file]::file-selector-button{
         <p class="hint">Токен даёт этой странице право публиковать обновления в твой репозиторий:</p>
         <ol>
           <li><a href="https://github.com/settings/tokens/new?scopes=repo&amp;description=game-site-update" target="_blank" rel="noopener">Открой страницу создания токена</a> (ты уже залогинен в GitHub)</li>
+          <li>Обязательно поставь галочку <b>repo</b> — без неё токен только читает
+              и панель выдаёт «Not Found» или «403 Resource not accessible»</li>
           <li>Нажми внизу <b>Generate token</b></li>
           <li>Скопируй его (<code>ghp_…</code>) и вставь ниже</li>
         </ol>
+        <p class="hint">Если создавал <b>fine-grained</b> токен (<code>github_pat_…</code>) —
+          в нём нужно право <b>Contents: Read and write</b> и репозиторий
+          <b>Darealxchara/game-site</b> (или «All repositories»).</p>
         <div class="token-row">
           <input type="password" id="tokenInput" placeholder="ghp_…" autocomplete="off">
           <button class="btn btn-ghost" id="saveTokenBtn">Сохранить токен</button>
@@ -385,6 +457,10 @@ input[type=file]::file-selector-button{
       <div class="ok" id="tokenOk" hidden>
         ✓ Токен сохранён в этом браузере
         <a href="#" id="tokenForget">забыть токен</a>
+        <div class="token-row" style="margin-top:8px">
+          <button class="btn btn-ghost" id="changeTokenBtn">🔁 Сменить токен</button>
+          <button class="btn btn-ghost" id="checkTokenBtn">🔍 Проверить права токена</button>
+        </div>
       </div>
     </div>
 
@@ -419,6 +495,7 @@ function unlock() {
   if (window.SITE_STATS && SITE_STATS.setOwner) SITE_STATS.setOwner(true);
   syncOwner();
   startStats();
+  initChats();
 }
 
 function syncOwner() {
@@ -541,6 +618,45 @@ $("#tokenForget").addEventListener("click", function (e) {
   log("Токен удалён.");
 });
 
+/* Смена токена: удаляет старый и сразу показывает поле для нового */
+$("#changeTokenBtn").addEventListener("click", function () {
+  if (!confirm("Удалить текущий токен и вставить новый?")) return;
+  try { localStorage.removeItem("gs_token"); } catch (err) {}
+  syncToken();
+  log("Старый токен удалён — вставь новый ниже.");
+  var inp = $("#tokenInput");
+  inp.focus();
+  inp.scrollIntoView({ behavior: "smooth", block: "center" });
+});
+
+/* Проверка токена: читает права и пробует создать мелкий blob.
+   Именно POST /git/blobs у токена без прав падает с 404/403. */
+$("#checkTokenBtn").addEventListener("click", function () {
+  var btn = this;
+  btn.disabled = true;
+  log("Проверяю токен…");
+  var who = null, repo = null;
+  gh("/user").then(function (u) {
+    who = u.login;
+    log("  ✓ автор: " + who);
+    return gh("/repos/" + OWNER + "/" + REPO);
+  }).then(function (r) {
+    repo = r;
+    var p = r.permissions || {};
+    log("  ✓ репозиторий: " + r.full_name + " (роль в репо: push=" + !!p.push + ") — это роль аккаунта, а права ТОКЕНА проверяет следующий шаг");
+    return gh("/repos/" + OWNER + "/" + REPO + "/git/blobs", {
+      method: "POST",
+      body: JSON.stringify({ content: btoa("token-check"), encoding: "base64" })
+    });
+  }).then(function (b) {
+    log("  ✓ запись в git работает (blob " + b.sha.slice(0, 7) + ") — можно обновлять игру.", "good");
+  }).catch(function (e) {
+    log("  ✗ " + e.message, "bad");
+  }).then(function () {
+    btn.disabled = false;
+  });
+});
+
 /* ================= ОБНОВЛЕНИЕ ИГРЫ ================= */
 var OWNER = "Darealxchara", REPO = "game-site", BRANCH = "main";
 var CHUNK = Math.round(4.5 * 1024 * 1024); // лимит GitHub спокойно принимает
@@ -560,16 +676,27 @@ function gh(path, opts) {
   };
   if (opts.body) headers["Content-Type"] = "application/json";
   opts.headers = headers;
+  var isWrite = !!(opts.method && opts.method.toUpperCase() !== "GET");
+  var HINT = " Подсказка: токен должен уметь ПИСАТЬ. Классический токен — со scope «repo», " +
+             "fine-grained — с правом Contents: Read and write и репозиторием Darealxchara/game-site. " +
+             "Нажми «Проверить права токена».";
   return fetch("https://api.github.com" + path, opts).then(function (r) {
     return r.json().catch(function () { return null; }).then(function (j) {
       if (!r.ok) {
         var msg = (j && j.message) || ("HTTP " + r.status);
-        if (r.status === 401) msg = "токен не подходит (401)";
-        if (r.status === 403) msg = "нет прав или лимит API (403): " + msg;
+        if (r.status === 401) msg = "токен не подходит (401): " + msg;
+        else if (r.status === 403) msg = "нет прав (403): " + msg + HINT;
+        else if (r.status === 404 && isWrite) msg = "GitHub не принял запись (404): " + msg + HINT;
+        else if (r.status === 404) msg = "не найдено (404): " + msg;
+        else msg = "HTTP " + r.status + ": " + msg;
+        msg += "  ← запрос " + (isWrite ? opts.method.toUpperCase() : "GET") + " " + path;
         throw new Error(msg);
       }
       return j;
     });
+  }, function (e) {
+    if (e && e.name === "TypeError") throw new Error("сеть/блокировка запроса к api.github.com — " + e.message);
+    throw e;
   });
 }
 
@@ -715,6 +842,105 @@ $("#ownExclude").addEventListener("change", function () {
 
 syncOwner();
 syncToken();
+
+/* ================= ЧАТЫ ================= */
+var chatCur = null, chatsStarted = false;
+
+function fmtT(t) {
+  var d = new Date(t);
+  return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+}
+function shortUid(u) { return u.length > 10 ? u.slice(0, 6) + "…" + u.slice(-3) : u; }
+
+function paintChats(list) {
+  var unread = list.filter(function (c) { return c.msgs.length && !c.closed; }).length;
+  $("#chatsBadge").hidden = !unread;
+  $("#chatsBadge").textContent = unread;
+
+  var box = $("#chatList");
+  box.innerHTML = "";
+  var cur = null;
+  list.forEach(function (c) {
+    if (c.uid === chatCur) cur = c;
+    var b = document.createElement("button");
+    b.className = "chatdev-item" + (c.uid === chatCur ? " on" : "") + (c.closed ? " closed" : "");
+    var last = c.msgs[c.msgs.length - 1];
+    var preview = last ? (last.from === "d" ? "ты: " : "") + last.text : "чат закрыт";
+    b.innerHTML =
+      "<span class='u'>" + shortUid(c.uid) + (c.closed ? " · закрыт" : "") + "</span>" +
+      "<span class='p'></span><span class='t'>" + (c.lastT ? fmtT(c.lastT) : "") + "</span>";
+    b.querySelector(".p").textContent = preview;
+    b.addEventListener("click", function () { chatCur = c.uid; paintChats(list); });
+    b.addEventListener("contextmenu", function (e) { e.preventDefault(); openChatCtx(e, c.uid); });
+    box.appendChild(b);
+  });
+
+  if (!list.length) $("#chatEmpty").hidden = false;
+  else $("#chatEmpty").hidden = true;
+
+  if (!cur) { $("#chatThread").hidden = true; return; }
+  $("#chatThread").hidden = false;
+  $("#threadUid").textContent = shortUid(cur.uid);
+  var msgs = $("#threadMsgs");
+  msgs.innerHTML = "";
+  cur.msgs.forEach(function (m) {
+    var d = document.createElement("div");
+    d.className = "cm " + (m.from === "m" ? "who" : "me");
+    d.textContent = m.text;
+    msgs.appendChild(d);
+  });
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+/* контекстное меню по ПКМ */
+var ctxUid = null;
+var ctx = document.createElement("div");
+ctx.className = "chatdev-ctx";
+ctx.hidden = true;
+var ctxBtn = document.createElement("button");
+ctxBtn.textContent = "Закрыть чат";
+ctx.appendChild(ctxBtn);
+document.body.appendChild(ctx);
+
+function openChatCtx(e, u) {
+  ctxUid = u;
+  ctx.hidden = false;
+  var x = Math.min(e.clientX, window.innerWidth - 190);
+  var y = Math.min(e.clientY, window.innerHeight - 50);
+  ctx.style.left = x + "px";
+  ctx.style.top = y + "px";
+}
+document.addEventListener("click", function () { ctx.hidden = true; });
+ctxBtn.addEventListener("click", function () {
+  if (ctxUid && window.SITE_CHAT) SITE_CHAT.devClose(ctxUid);
+  if (chatCur === ctxUid) chatCur = null;
+  ctxUid = null;
+  ctx.hidden = true;
+});
+
+function threadSend() {
+  var v = $("#threadText").value.trim();
+  if (!v || !chatCur || !window.SITE_CHAT) return;
+  SITE_CHAT.devReply(chatCur, v);
+  $("#threadText").value = "";
+}
+$("#threadSend").addEventListener("click", threadSend);
+$("#threadText").addEventListener("keydown", function (e) { if (e.key === "Enter") threadSend(); });
+$("#threadClose").addEventListener("click", function () {
+  if (chatCur && window.SITE_CHAT) SITE_CHAT.devClose(chatCur);
+  chatCur = null;
+});
+$("#chatsBtn").addEventListener("click", function () {
+  var c = $("#chatCard");
+  c.hidden = !c.hidden;
+  if (!c.hidden) c.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+function initChats() {
+  if (chatsStarted || !window.SITE_CHAT) return;
+  chatsStarted = true;
+  SITE_CHAT.devInit({ onChats: paintChats });
+}
 </script>
 </body>
 </html>
